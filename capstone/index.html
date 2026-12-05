@@ -137,12 +137,20 @@
     // ---- interaction state ----
     let angleX = 0.4, angleY = 0.6;
     let last = 0;
+    const GRAVITY = 9.8;
+    const JUMP_SPEED = 7.0;
+    const FLOOR_Y = -1.5;
+    let posY = FLOOR_Y, velY = 0, onGround = true;
 
     let paused = false;
 
     const keys = {};
     window.addEventListener("keydown", (e) => {
-        if (e.code === "Space" && !e.repeat) paused = !paused;
+        if (e.code === "Space" && !e.repeat && onGround) {
+          velY = JUMP_SPEED;
+          onGround = false;
+        }
+        if (e.code === "KeyP" && !e.repeat) paused = !paused;
         keys[e.code] = true;
         e.preventDefault();
      });
@@ -178,16 +186,26 @@
       if (keys.ArrowUp) angleX -= rate * dt;
       if (keys.ArrowDown) angleX += rate * dt;
 
+      if (!onGround) {
+        velY -= GRAVITY * dt;
+        posY += velY * dt;
+        if (posY <= FLOOR_Y) {
+          posY = FLOOR_Y;
+          velY = 0;
+          onGround = true;
+        }
+      }
+
       const dpr = window.devicePixelRatio || 1;
       const w = Math.round(canvas.clientWidth * dpr);
       const h = Math.round(canvas.clientHeight * dpr);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       gl.viewport(0, 0, canvas.width, canvas.height);
 
-      const model = multiply(rotationY(angleY), rotationX(angleX));
+      const model = multiply(translation(0, posY, 0), multiply(rotationY(angleY), rotationX(angleX)));
       const aspect = canvas.width / canvas.height;
       const P = perspective(50 * Math.PI / 180, aspect, 0.1, 100);
-      const Vm = translation(0, 0, -3);
+      const Vm = translation(0, 0, -5);
       const mvp = multiply(multiply(P, Vm), model);
 
       gl.useProgram(program);
