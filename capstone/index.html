@@ -141,16 +141,21 @@
     const JUMP_SPEED = 7.0;
     const FLOOR_Y = -1.5;
     let posY = FLOOR_Y, velY = 0, onGround = true;
+    let spinX = 0, spinY = 0;
 
-    let paused = false;
+    function randomSpin() {
+      const speed = 6 + Math.random() * 2;
+      return Math.random() < 0.5 ? -speed : speed;
+    }
 
     const keys = {};
     window.addEventListener("keydown", (e) => {
         if (e.code === "Space" && !e.repeat && onGround) {
           velY = JUMP_SPEED;
+          spinX = randomSpin();
+          spinY = randomSpin();
           onGround = false;
         }
-        if (e.code === "KeyP" && !e.repeat) paused = !paused;
         keys[e.code] = true;
         e.preventDefault();
      });
@@ -178,7 +183,6 @@
     function frame(t) {
       const dt = (t - last) / 1000;
       last = t;
-      if (!paused) angleY += 0.5 * dt;
 
       const rate = 1.5;
       if (keys.ArrowLeft) angleY -= rate * dt;
@@ -187,6 +191,8 @@
       if (keys.ArrowDown) angleX += rate * dt;
 
       if (!onGround) {
+        angleX += spinX * dt;
+        angleY += spinY * dt;
         velY -= GRAVITY * dt;
         posY += velY * dt;
         if (posY <= FLOOR_Y) {
