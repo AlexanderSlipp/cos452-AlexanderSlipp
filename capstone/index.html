@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Week 12 Starter -- Animation & Interaction</title>
+  <title>Capstone Dice Roller</title>
   <style>
     html, body { height: 100%; margin: 0; }
-    canvas { width: 100%; height: 100%; display: block; touch-action: none;}
+    canvas { width: 100%; height: 100%; display: block;}
   </style>
 </head>
 <body>
@@ -70,6 +70,7 @@
     function translation(tx,ty,tz){ return new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,tx,ty,tz,1]); }
     function rotationX(a){ const c=Math.cos(a),s=Math.sin(a); return new Float32Array([1,0,0,0,0,c,s,0,0,-s,c,0,0,0,0,1]); }
     function rotationY(a){ const c=Math.cos(a),s=Math.sin(a); return new Float32Array([c,0,-s,0,0,1,0,0,s,0,c,0,0,0,0,1]); }
+    function rotationZ(a){ const c=Math.cos(a),s=Math.sin(a); return new Float32Array([c,s,0,0,-s,c,0,0,0,0,1,0,0,0,0,1]); }
     function perspective(fovy,aspect,near,far){ const f=1/Math.tan(fovy/2),nf=1/(near-far); return new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)*nf,-1,0,0,2*far*near*nf,0]); }
     function multiply(a,b){ const o=new Float32Array(16); for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k];o[c*4+r]=s;} return o; }
 
@@ -108,9 +109,6 @@
     const aNormal = gl.getAttribLocation(program, "a_normal");
     gl.enableVertexAttribArray(aNormal);
     gl.vertexAttribPointer(aNormal, 3, gl.FLOAT, false, stride, 3 * F);
-    const aColor = gl.getAttribLocation(program, "a_color");
-    gl.enableVertexAttribArray(aColor);
-    gl.vertexAttribPointer(aColor, 3, gl.FLOAT, false, stride, 6 * F);
     const aUV = gl.getAttribLocation(program, "a_uv");
     gl.enableVertexAttribArray(aUV);
     gl.vertexAttribPointer(aUV, 2, gl.FLOAT, false, stride, 6 * F);
@@ -135,49 +133,41 @@
     gl.enable(gl.DEPTH_TEST);
 
     // ---- interaction state ----
-    let angleX = 0.4, angleY = 0.6;
+    let angleX = 0.0, angleY = 0.6, angleZ = 0.0;
     let last = 0;
+
     const GRAVITY = 9.8;
     const JUMP_SPEED = 7.0;
     const FLOOR_Y = -1.5;
     let posY = FLOOR_Y, velY = 0, onGround = true;
-    let spinX = 0, spinY = 0;
+    
+    let spinX = 0, spinZ = 0;
+    let targetX = 0, targetZ = 0;
 
     function randomSpin() {
       const speed = 6 + Math.random() * 2;
       return Math.random() < 0.5 ? -speed : speed;
     }
 
+    function targetAngle(angle, spin) {
+      const steps = spin > 0 ? Math.ceil(angle / (Math.PI / 2)) : Math.floor(angle / (Math.PI / 2));
+      return steps * (Math.PI / 2);
+    }
+
     const keys = {};
     window.addEventListener("keydown", (e) => {
-        if (e.code === "Space" && !e.repeat && onGround) {
-          velY = JUMP_SPEED;
-          spinX = randomSpin();
-          spinY = randomSpin();
-          onGround = false;
-        }
-        keys[e.code] = true;
-        e.preventDefault();
-     });
+      if (e.code === "Space" && !e.repeat && onGround) {
+        velY = JUMP_SPEED;
+        spinX = randomSpin();
+        spinZ = randomSpin();
+        onGround = false;
+      }
+      keys[e.code] = true;
+      if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
+    });
 
     window.addEventListener("keyup", (e) => {
         keys[e.code] = false;
-    });
-    
-    let dragging = false;
-    canvas.addEventListener("pointerdown", (e) => {
-        dragging = true;
-        canvas.setPointerCapture(e.pointerId);
-    });
-    
-    canvas.addEventListener("pointermove", (e) => {
-        if (!dragging) return;
-        angleY += e.movementX * 0.005
-        angleX += e.movementY * 0.005
-    });
-    
-    canvas.addEventListener("pointerup", () => {
-        dragging = false;
     });
 
     function frame(t) {
@@ -187,19 +177,24 @@
       const rate = 1.5;
       if (keys.ArrowLeft) angleY -= rate * dt;
       if (keys.ArrowRight) angleY += rate * dt;
-      if (keys.ArrowUp) angleX -= rate * dt;
-      if (keys.ArrowDown) angleX += rate * dt;
 
       if (!onGround) {
         angleX += spinX * dt;
-        angleY += spinY * dt;
+        angleZ += spinZ * dt;
         velY -= GRAVITY * dt;
         posY += velY * dt;
         if (posY <= FLOOR_Y) {
+          targetX = targetAngle(angleX, spinX);
+          targetZ = targetAngle(angleZ, spinZ);
           posY = FLOOR_Y;
           velY = 0;
           onGround = true;
         }
+      }
+
+      if (onGround) {
+        angleX += (targetX - angleX) * Math.min(1, 8 * dt);
+        angleZ += (targetZ - angleZ) * Math.min(1, 8 * dt);
       }
 
       const dpr = window.devicePixelRatio || 1;
@@ -208,10 +203,10 @@
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       gl.viewport(0, 0, canvas.width, canvas.height);
 
-      const model = multiply(translation(0, posY, 0), multiply(rotationY(angleY), rotationX(angleX)));
+      const model = multiply(translation(0, posY, 0), multiply(rotationY(angleY), multiply(rotationX(angleX), rotationZ(angleZ))));
       const aspect = canvas.width / canvas.height;
       const P = perspective(50 * Math.PI / 180, aspect, 0.1, 100);
-      const Vm = translation(0, 0, -5);
+      const Vm = multiply(translation(0, 0, -5), rotationX(0.5));
       const mvp = multiply(multiply(P, Vm), model);
 
       gl.useProgram(program);
