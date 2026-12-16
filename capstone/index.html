@@ -85,6 +85,7 @@
     function rotationX(a){ const c=Math.cos(a),s=Math.sin(a); return new Float32Array([1,0,0,0,0,c,s,0,0,-s,c,0,0,0,0,1]); }
     function rotationY(a){ const c=Math.cos(a),s=Math.sin(a); return new Float32Array([c,0,-s,0,0,1,0,0,s,0,c,0,0,0,0,1]); }
     function rotationZ(a){ const c=Math.cos(a),s=Math.sin(a); return new Float32Array([c,s,0,0,-s,c,0,0,0,0,1,0,0,0,0,1]); }
+    function scaling(sx, sy, sz) { return new Float32Array([sx,0,0,0, 0,sy,0,0, 0,0,sz,0, 0,0,0,1]); }
     function perspective(fovy,aspect,near,far){ const f=1/Math.tan(fovy/2),nf=1/(near-far); return new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)*nf,-1,0,0,2*far*near*nf,0]); }
     function multiply(a,b){ const o=new Float32Array(16); for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k];o[c*4+r]=s;} return o; }
 
@@ -110,9 +111,21 @@
       return new Float32Array(out);
     }
 
+    function makeQuad(){
+      const p  = [[-0.5,-0.5],[0.5,-0.5],[0.5,0.5],[-0.5,0.5]];
+      const uv = [[0,0],[1,0],[1,1],[0,1]];
+      const out = [];
+      for (const k of [0,1,2, 0,2,3]) out.push(p[k][0], p[k][1], 0,  0,0,1,  ...uv[k]);
+      return new Float32Array(out);
+    }
+
     const program = createProgram(gl, vertexSource, fragmentSource);
 
-    const data = makeCube();
+    const cubeData = makeCube();
+    const quadData = makeQuad();
+    const data = new Float32Array(cubeData.length + quadData.length);
+    data.set(cubeData, 0);
+    data.set(quadData, cubeData.length);
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
@@ -132,25 +145,32 @@
     const uViewPos = gl.getUniformLocation(program, "u_viewPos");
     const uShininess = gl.getUniformLocation(program, "u_shininess");
     const uTexture = gl.getUniformLocation(program, "u_texture");
-
-    const texture = gl.createTexture();
-    const image = new Image();
-    image.onload = () => {
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    };
-    image.src = "dietexture.png";
+    
+    let loadedCount = 0;
+    function loadTexture(src) {
+      const texture = gl.createTexture();
+      const image = new Image();
+      image.onload = () => {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        if (++loadedCount === 2) requestAnimationFrame(frame);
+      };
+      image.src = src;
+      return texture;
+    }
+    const dieTexture = loadTexture("dietexture.png")
+    const tableTexture = loadTexture("table.jpg")
 
     gl.enable(gl.DEPTH_TEST);
 
     // ---- interaction state ----
     let angleX = 0.0, angleY = 0.6, angleZ = 0.0;
-    let last = 0;
+    let last = null;
 
     const GRAVITY = 9.8;
     const JUMP_SPEED = 7.0;
@@ -187,7 +207,7 @@
     });
 
     function frame(t) {
-      const dt = (t - last) / 1000;
+      const dt = last === null ? 0 : (t - last) / 1000;
       last = t;
 
       const rate = 1.5;
@@ -219,30 +239,38 @@
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       gl.viewport(0, 0, canvas.width, canvas.height);
 
-      const model = multiply(translation(0, posY, 0), multiply(rotationY(angleY), multiply(rotationX(angleX), rotationZ(angleZ))));
       const aspect = canvas.width / canvas.height;
       const P = perspective(50 * Math.PI / 180, aspect, 0.1, 100);
       const Vm = multiply(translation(0, 0, -5), rotationX(0.5));
-      const mvp = multiply(multiply(P, Vm), model);
+      const VP = multiply(P, Vm);
+
+      const dieModel = multiply(translation(0, posY, 0), multiply(rotationY(angleY), multiply(rotationX(angleX), rotationZ(angleZ))));
+      const tableModel = multiply(translation(0, FLOOR_Y - 0.5, 0), multiply(rotationX(-Math.PI / 2), scaling(8, 8, 1)));
 
       gl.useProgram(program);
-      gl.uniformMatrix4fv(uMVP, false, mvp);
-      gl.uniformMatrix4fv(uModel, false, model);
       gl.uniform3f(uLightPos, -2, 4, 3);
       gl.uniform3f(uViewPos, 0, 5 * Math.sin(0.5), 5 * Math.cos(0.5));
       gl.uniform1f(uShininess, 50.0);
-
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.uniform1i(uTexture, 0);
 
       gl.clearColor(0.10, 0.12, 0.16, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.drawArrays(gl.TRIANGLES, 0, 36);
+      
+      // table
+      gl.uniformMatrix4fv(uMVP, false, multiply(VP, tableModel));
+      gl.uniformMatrix4fv(uModel, false, tableModel);
+      gl.bindTexture(gl.TEXTURE_2D, tableTexture);
+      gl.drawArrays(gl.TRIANGLES, 36, 6);
 
+      // die
+      gl.uniformMatrix4fv(uMVP, false, multiply(VP, dieModel));
+      gl.uniformMatrix4fv(uModel, false, dieModel);
+      gl.bindTexture(gl.TEXTURE_2D, dieTexture);
+      gl.drawArrays(gl.TRIANGLES, 0, 36);
+      
       requestAnimationFrame(frame);
     }
-    requestAnimationFrame(frame);
   </script>
 </body>
 </html>
