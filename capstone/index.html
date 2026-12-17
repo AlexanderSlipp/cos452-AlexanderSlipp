@@ -245,7 +245,7 @@
       const VP = multiply(P, Vm);
 
       const dieModel = multiply(translation(0, posY, 0), multiply(rotationY(angleY), multiply(rotationX(angleX), rotationZ(angleZ))));
-      const tableModel = multiply(translation(0, FLOOR_Y - 0.5, 0), multiply(rotationX(-Math.PI / 2), scaling(8, 8, 1)));
+      const tableModel = multiply(translation(0, FLOOR_Y - 0.6, 0), multiply(rotationX(-Math.PI / 2), scaling(8, 8, 1)));
 
       gl.useProgram(program);
       gl.uniform3f(uLightPos, -2, 4, 3);
